@@ -49,3 +49,101 @@ def main():
     """
 
     raise NotImplementedError
+def main():
+    import json
+    import math
+    import os
+    import re
+
+    import pandas as pd
+
+    requeridas = [
+        "supplier_id", "supplier", "country", "city", "purchase_date",
+        "amount", "discount", "weight", "units", "unit_price", "contact_email",
+    ]
+
+    # Todo como texto, sin convertir vacíos ni "N/A" a NaN: los valores quedan tal cual.
+    # utf-8-sig elimina la marca BOM si existe.
+    df = pd.read_csv(
+        "data/ventas.csv.gz",
+        dtype=str,
+        keep_default_na=False,
+        na_filter=False,
+        encoding="utf-8-sig",
+    )
+
+    # Normalización de encabezados
+    df.columns = [
+        re.sub(r"\s+", "_", c.replace("\ufeff", "").strip().lower())
+        for c in df.columns
+    ]
+    columnas = list(df.columns)
+
+    def es_faltante(v):
+        v = v.strip()
+        return v == "" or v == "N/A"
+
+    # Duplicados exactos (filas idénticas a una anterior)
+    duplicate_row_count = int(df.duplicated().sum())
+
+    # Filas con supplier_id repetido (se cuentan todas; se ignoran los faltantes)
+    if "supplier_id" in df.columns:
+        ids = df["supplier_id"]
+        validos = ids[~ids.map(es_faltante)]
+        duplicate_supplier_id_row_count = int(validos.duplicated(keep=False).sum())
+    else:
+        duplicate_supplier_id_row_count = 0
+
+    # Valores faltantes por columna
+    missing_value_count_by_column = {
+        c: int(df[c].map(es_faltante).sum()) for c in columnas
+    }
+
+    # Correos inválidos: todo valor que no tenga la forma usuario@dominio.extension
+    if "contact_email" in df.columns:
+        patron = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+        invalid_email_count = int(
+            sum(1 for v in df["contact_email"] if not patron.fullmatch(v))
+        )
+    else:
+        invalid_email_count = 0
+
+    # Unidades inválidas: valores numéricos que no son enteros positivos
+    invalid_unit_count = 0
+    if "units" in df.columns:
+        for v in df["units"]:
+            if es_faltante(v):
+                continue
+            try:
+                n = float(v.strip().replace(",", ""))
+            except ValueError:
+                continue  # no es numérico
+            if math.isnan(n):
+                continue
+            if not (math.isfinite(n) and n > 0 and n == int(n)):
+                invalid_unit_count += 1
+
+    # Valores distintos de country, tal como aparecen (se omiten celdas vacías)
+    if "country" in df.columns:
+        country_values = sorted({v for v in df["country"] if v != ""})
+    else:
+        country_values = []
+
+    reporte = {
+        "row_count": int(len(df)),
+        "column_count": int(len(columnas)),
+        "missing_required_columns": sorted(c for c in requeridas if c not in columnas),
+        "unexpected_columns": sorted(c for c in columnas if c not in requeridas),
+        "duplicate_row_count": duplicate_row_count,
+        "duplicate_supplier_id_row_count": duplicate_supplier_id_row_count,
+        "missing_value_count_by_column": missing_value_count_by_column,
+        "invalid_email_count": invalid_email_count,
+        "invalid_unit_count": invalid_unit_count,
+        "country_values": country_values,
+    }
+
+    os.makedirs("submission", exist_ok=True)
+    with open("submission/data_quality_report.json", "w", encoding="utf-8") as f:
+        json.dump(reporte, f, ensure_ascii=False, indent=2)
+
+    return reporte

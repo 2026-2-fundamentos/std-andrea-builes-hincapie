@@ -44,3 +44,64 @@ def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
 
     raise NotImplementedError
+
+import glob
+import os
+
+import pandas as pd
+
+
+def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    # Lectura directa de los .csv.gz, en orden alfabético para que sea determinista
+    archivos = sorted(glob.glob("data/bank-marketing-campaing-*.csv.gz"))
+    df = pd.concat(
+        (pd.read_csv(a, compression="gzip") for a in archivos),
+        ignore_index=True,
+    )
+
+    # --- client ---
+    client = df[["client_id", "age", "job", "marital", "education",
+                 "credit_default", "mortgage"]].copy()
+
+    client["job"] = (
+        client["job"].astype(str)
+        .str.replace(".", "", regex=False)
+        .str.replace("-", "_", regex=False)
+    )
+
+    client["education"] = client["education"].astype(str).str.replace(".", "_", regex=False)
+    client["education"] = client["education"].replace("unknown", pd.NA)
+
+    for c in ["credit_default", "mortgage"]:
+        client[c] = (client[c] == "yes").astype(int)
+
+    # --- campaign ---
+    campaign = df[["client_id", "number_contacts", "contact_duration",
+                   "previous_campaign_contacts", "previous_outcome",
+                   "campaign_outcome"]].copy()
+
+    campaign["previous_outcome"] = (campaign["previous_outcome"] == "success").astype(int)
+    campaign["campaign_outcome"] = (campaign["campaign_outcome"] == "yes").astype(int)
+
+    # Fecha: año 2022 + mes (abreviatura en inglés, p. ej. "may") + día
+    meses = {m: i for i, m in enumerate(
+        ["jan", "feb", "mar", "apr", "may", "jun",
+         "jul", "aug", "sep", "oct", "nov", "dec"], start=1)}
+    mes = df["month"].astype(str).str.strip().str.lower()
+    mes_num = mes.map(meses)
+    mes_num = mes_num.fillna(pd.to_numeric(mes, errors="coerce"))  # por si viene numérico
+    fecha = pd.to_datetime(
+        {"year": 2022, "month": mes_num, "day": df["day"]}, errors="coerce"
+    )
+    campaign["last_contact_date"] = fecha.dt.strftime("%Y-%m-%d")
+
+    # --- economics ---
+    economics = df[["client_id", "cons_price_idx", "euribor_three_months"]].copy()
+
+    # --- salida ---
+    os.makedirs("submission", exist_ok=True)
+    client.to_csv("submission/client.csv", index=False)
+    campaign.to_csv("submission/campaign.csv", index=False)
+    economics.to_csv("submission/economics.csv", index=False)
+
+    return client, campaign, economics
