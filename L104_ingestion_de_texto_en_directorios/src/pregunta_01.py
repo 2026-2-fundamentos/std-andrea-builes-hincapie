@@ -27,3 +27,24 @@ def pregunta_01():
     """
 
     raise NotImplementedError
+def pregunta_01():
+    import os
+    import pandas as pd
+
+    sentimientos = ["negative", "neutral", "positive"]  # orden alfabético
+    os.makedirs("submission", exist_ok=True)
+
+    for division in ["train", "test"]:
+        filas = []
+        for sentimiento in sentimientos:
+            carpeta = os.path.join("data", division, sentimiento)
+            for nombre in sorted(os.listdir(carpeta)):
+                if not nombre.endswith(".txt"):
+                    continue
+                ruta = os.path.join(carpeta, nombre)
+                with open(ruta, encoding="utf-8") as f:
+                    frase = f.read().strip()
+                filas.append({"phrase": frase, "target": sentimiento})
+
+        df = pd.DataFrame(filas, columns=["phrase", "target"])
+        df.to_csv(f"submission/{division}_dataset.csv", index=False)
