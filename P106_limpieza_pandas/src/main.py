@@ -206,9 +206,6 @@ def clean_unit_price_column(df):
             return pd.NA
 
         value = str(value).strip()
-        if not value or value.lower() in {"na", "<na>", "nan", "none"}:
-            return pd.NA
-
         value = value.replace("$", "").replace(",", "").strip()
 
         # Sin punto: es un número entero.
